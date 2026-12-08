@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Dorm Gate Scan</title>
+<style>
+/* Gate tablet, fast mode: the camera is always on; residents just look, then tap Out or Back. */
+:root{
+  --bg:#eef0f2; --surface:#fff; --ink:#1d232b; --muted:#5c6672; --line:#d5dae0;
+  --hivis:#f2b200; --ok:#1f7a4a; --ok-bg:#e3f3ea; --bad:#b42318; --bad-bg:#fde8e6; --accent:#1f5fa8;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:20px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column}
+header{background:var(--hivis);background-image:repeating-linear-gradient(-45deg,transparent 0 16px,rgba(0,0,0,.07) 16px 32px);
+  padding:12px max(20px,env(safe-area-inset-left));display:flex;align-items:center;gap:16px}
+header h1{font:800 1.4rem "Arial Narrow",system-ui,sans-serif;text-transform:uppercase;margin:0}
+#clock{margin-left:auto;font-weight:700;font-size:1.3rem;font-variant-numeric:tabular-nums}
+.adminbar{background:var(--ink);color:#fff;text-align:center;padding:6px;font-size:1rem;font-weight:700}
+main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;gap:16px}
+section{width:100%;max-width:760px;display:flex;flex-direction:column;gap:18px}
+section[hidden],.adminbar[hidden]{display:none}
+h2{font-size:1.6rem;margin:0;text-align:center}
+.lead{margin:0;text-align:center;color:var(--muted)}
+.cam{position:relative;width:100%;max-width:640px;margin:0 auto;aspect-ratio:4/3;background:#000;border-radius:18px;overflow:hidden}
+.cam video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.cam .ring{position:absolute;inset:10% 25%;border:6px dashed rgba(255,255,255,.65);border-radius:50%;transition:border-color .2s}
+.cam.found .ring{border-color:var(--hivis);border-style:solid}
+.say{text-align:center;font-weight:800;font-size:1.6rem;min-height:2.2em}
+.say.bad{color:var(--bad)}
+button{font:inherit;cursor:pointer;border-radius:14px;border:3px solid transparent;padding:16px 22px;font-weight:700;touch-action:manipulation}
+button:focus-visible,input:focus-visible{outline:4px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.45}
+.primary{background:var(--ink);color:#fff}
+.secondary{background:var(--surface);color:var(--ink);border-color:var(--ink)}
+.link{background:none;color:var(--muted);font-weight:500;padding:8px;font-size:1rem}
+.who{text-align:center}
+.who .n{font-size:2.4rem;font-weight:800}
+.who .r{font-size:1.3rem;color:var(--muted)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.two button{min-height:170px;font-size:2rem}
+.two .out{background:var(--ink);color:#fff}
+.two .back{background:var(--hivis);color:var(--ink)}
+.two .hint{outline:6px solid var(--accent);outline-offset:4px}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden}
+.bar div{height:100%;background:var(--accent);width:100%;transition:width linear}
+.result{border-radius:18px;padding:34px 24px;text-align:center;display:flex;flex-direction:column;gap:8px}
+.result.ok{background:var(--ok-bg);color:var(--ok)}
+.result.bad{background:var(--bad-bg);color:var(--bad)}
+.result .big{font-size:2.2rem;font-weight:800;color:var(--ink)}
+.result .what{font-size:1.5rem;font-weight:700}
+input[type=text],input[type=password],input[type=url]{font:inherit;font-size:1.4rem;padding:14px;border:3px solid var(--line);border-radius:14px;width:100%;background:var(--surface);color:var(--ink)}
+#room{text-transform:uppercase;text-align:center;font-size:2rem;letter-spacing:.05em}
+#pin,#lpin{text-align:center;font-size:2rem}
+.field{display:flex;flex-direction:column;gap:6px}
+.field span{font-size:1rem;font-weight:600;color:var(--muted)}
+.row{display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
+.people{display:flex;flex-direction:column;gap:12px}
+.person{background:var(--surface);border:2px solid var(--line);color:var(--ink);text-align:left;display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:1.4rem}
+.tag{font-size:.85rem;font-weight:600;padding:4px 10px;border-radius:12px;background:var(--line);white-space:nowrap}
+.tag.yes{background:var(--ok-bg);color:var(--ok)}
+.consent{display:flex;gap:14px;align-items:flex-start;background:var(--surface);border:2px solid var(--line);border-radius:14px;padding:16px;font-size:1.05rem}
+.consent input{width:32px;height:32px;flex:none}
+.msg{text-align:center;font-weight:700;min-height:1.4em}
+.note{font-size:.95rem;color:var(--muted);text-align:center;margin:0}
+@media (max-width:560px){.two{grid-template-columns:1fr}.two button{min-height:120px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header><h1>Dorm Gate</h1><span id="clock"></span></header>
+<div class="adminbar" id="adminBar" hidden>DORM MANAGER MODE <button class="link" style="color:#fff" id="adminExit">Exit</button></div>
+<main>
+  <!-- Link this tablet (first time only) -->
+  <section id="s-link" hidden>
+    <h2>Set up this tablet</h2>
+    <p class="lead">Do this once. Paste the web app link from Apps Script and enter the dorm manager PIN.</p>
+    <label class="field"><span>Web app link (ends in /exec)</span><input type="url" id="lurl" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></label>
+    <label class="field"><span>Dorm manager PIN</span><input type="password" id="lpin" inputmode="numeric" autocomplete="off"></label>
+    <p class="msg" id="lmsg"></p>
+    <div class="row"><button class="primary" id="lgo">Link tablet</button></div>
+  </section>
+
+  <!-- Scan (home) -->
+  <section id="s-scan" hidden>
+    <div class="cam" id="camBox"><video id="video" playsinline muted autoplay></video><div class="ring"></div></div>
+    <p class="say" id="say">Starting camera…</p>
+    <div class="row"><button class="link" id="toAdmin">Dorm manager</button></div>
+  </section>
+
+  <!-- Confirm direction -->
+  <section id="s-confirm" hidden>
+    <div class="who"><div class="n" id="cName"></div><div class="r" id="cRoom"></div></div>
+    <div class="two"><button class="out" id="bOut">Going out</button><button class="back" id="bBack">Coming back</button></div>
+    <div class="bar"><div id="cBar"></div></div>
+    <div class="row"><button class="link" id="notMe">Not me</button></div>
+  </section>
+
+  <!-- Result -->
+  <section id="s-result" hidden><div class="result" id="result"></div></section>
+
+  <!-- Admin: PIN -->
+  <section id="s-pin" hidden>
+    <h2>Dorm manager PIN</h2>
+    <input type="password" id="pin" inputmode="numeric" autocomplete="off" aria-label="PIN">
+    <p class="msg" id="pinMsg"></p>
+    <div class="row"><button class="secondary" data-home>Cancel</button><button class="primary" id="pinGo">Enter</button></div>
+  </section>
+
+  <!-- Admin: room -->
+  <section id="s-room" hidden>
+    <h2>Resident's room number</h2>
+    <input type="text" id="room" autocomplete="off" placeholder="e.g. A-03-12" aria-label="Room number">
+    <p class="msg" id="roomMsg"></p>
+    <div class="row"><button class="secondary" data-home>Exit</button><button class="primary" id="roomNext">Next</button></div>
+    <div class="row"><button class="link" id="unlink">Unlink this tablet</button></div>
+  </section>
+
+  <!-- Admin: pick -->
+  <section id="s-pick" hidden>
+    <h2>Tap the resident</h2>
+    <div class="people" id="people"></div>
+    <p class="note">Not on the list? Add them to the Residents tab in the sheet first (Active: Yes).</p>
+    <div class="row"><button class="secondary" id="pickBack">Back</button></div>
+  </section>
+
+  <!-- Admin: consent -->
+  <section id="s-consent" hidden>
+    <h2 id="consentWho"></h2>
+    <label class="consent"><input type="checkbox" id="consent">
+      <span>The resident agrees that a face code (not a photo) is stored to check them in and out of the dormitory, and that it is deleted when they move out or ask for it to be removed.</span></label>
+    <p class="msg" id="consentMsg"></p>
+    <div class="row"><button class="secondary" id="consentBack">Back</button><button class="primary" id="consentNext">Scan face</button></div>
+    <div class="row"><button class="link" id="removeFace" hidden>Remove this resident's face</button></div>
+  </section>
+
+  <!-- Admin: capture -->
+  <section id="s-enrol" hidden>
+    <h2 id="enrolTitle"></h2>
+    <p class="say" id="enrolSay">Look at the camera</p>
+    <p class="note">The camera picture stays on the screen above. Nothing is saved except the face code.</p>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/dist/face-api.js"></script>
+<script>
+(function(){
+  var MODELS = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/model/';
+  var $ = function(id){ return document.getElementById(id); };
+  var cfg = {}; try { cfg = JSON.parse(localStorage.getItem('gateCfg') || '{}'); } catch (e) {}
+  var roster = [], MATCH = 0.5;
+  var state = { admin:false, pin:'', person:null, pending:null };
+  var stream = null, scanning = false, timer = null, confirmTimer = null;
+  var screens = ['link','scan','confirm','result','pin','room','pick','consent','enrol'];
+
+  // ---------- helpers ----------
+  function pad(n){ return (n<10?'0':'')+n; }
+  function tick(){ var d=new Date(); $('clock').textContent=pad(d.getDate())+'/'+pad(d.getMonth()+1)+' '+pad(d.getHours())+':'+pad(d.getMinutes()); }
+  tick(); setInterval(tick, 10000);
+  function show(s){
+    screens.forEach(function(x){ $('s-'+x).hidden = x !== s; });
+    $('adminBar').hidden = !state.admin;
+    // keep the camera picture visible while enrolling a face
+    if (s === 'enrol') $('s-scan').hidden = false, $('say').hidden = true, $('toAdmin').hidden = true;
+    else { $('say').hidden = false; $('toAdmin').hidden = false; }
+    if (s !== 'result') clearTimeout(timer);
+    if (s !== 'confirm') clearTimeout(confirmTimer);
+    scanning = (s === 'scan');
+    if (scanning) loop();
+  }
+  function api(body){
+    body.tabletKey = cfg.key;
+    return fetch(cfg.url, { method:'POST', body: JSON.stringify(body) })
+      .then(function(r){ return r.json(); });
+  }
+  function result(ok, big, what, ms){
+    var b=$('result'); b.className='result '+(ok?'ok':'bad'); b.textContent='';
+    var a=document.createElement('div'); a.className='big'; a.textContent=big;
+    var c=document.createElement('div'); c.className='what'; c.textContent=what;
+    b.appendChild(a); b.appendChild(c); show('result');
+    clearTimeout(timer); timer=setTimeout(home, ms || 3500);
+  }
+  function home(){
+    clearTimeout(timer); clearTimeout(confirmTimer);
+    state.person=null; state.pending=null;
+    if (state.admin) { show('room'); $('room').value=''; $('roomMsg').textContent=''; return; }
+    show('scan');
+  }
+  document.querySelectorAll('[data-home]').forEach(function(b){ b.addEventListener('click', function(){ state.admin=false; state.pin=''; home(); }); });
+
+  // ---------- start ----------
+  var ready = (typeof faceapi === 'undefined') ? Promise.reject(new Error('lib')) : Promise.all([
+    faceapi.nets.tinyFaceDetector.loadFromUri(MODELS),
+    faceapi.nets.faceLandmark68Net.loadFromUri(MODELS),
+    faceapi.nets.faceRecognitionNet.loadFromUri(MODELS)
+  ]);
+  function startCam(){
+    if (stream) return Promise.resolve();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.reject(new Error('nocam'));
+    return navigator.mediaDevices.getUserMedia({ video:{ facingMode:'user', width:{ideal:640}, height:{ideal:480} }, audio:false })
+      .then(function(s){ stream=s; $('video').srcObject=s; return $('video').play(); });
+  }
+  function boot(){
+    if (!cfg.url || !cfg.key){ show('link'); return; }
+    show('scan'); $('say').textContent='Starting camera…';
+    Promise.all([ready, startCam()]).then(function(){
+      return loadRoster();
+    }).then(function(){ show('scan'); }).catch(function(err){
+      var m = err && err.message;
+      $('say').className='say bad';
+      $('say').textContent = m==='lib' ? 'The face check could not load. Check the internet connection and reload.'
+        : m==='unlinked' ? 'This tablet is not linked. Ask the dorm manager.'
+        : (m==='nocam' || (err && err.name)) ? 'The camera is blocked. Allow camera access for this page in the browser settings, then reload.'
+        : 'Cannot reach the dorm log. Check the internet connection.';
+      if (m==='unlinked'){ cfg={}; save(); setTimeout(function(){ show('link'); }, 2500); }
+    });
+    try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(function(){}); } catch(e){}
+  }
+  function save(){ try { localStorage.setItem('gateCfg', JSON.stringify(cfg)); } catch(e){} }
+  function loadRoster(){
+    return api({action:'roster'}).then(function(r){
+      if (!r.ok) throw new Error(r.reason || 'server');
+      roster = r.people || []; MATCH = r.match || MATCH;
+    });
+  }
+  setInterval(function(){ if (cfg.key) loadRoster().catch(function(){}); }, 60000);
+  document.addEventListener('visibilitychange', function(){
+    if (!document.hidden && cfg.key){ try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(function(){}); } catch(e){} }
+  });
+
+  // ---------- link tablet ----------
+  $('lgo').addEventListener('click', function(){
+    var url=$('lurl').value.trim(), pin=$('lpin').value.trim();
+    if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(url)){ $('lmsg').textContent='Paste the web app link. It starts with https://script.google.com and ends in /exec.'; return; }
+    if (!pin){ $('lmsg').textContent='Enter the PIN.'; return; }
+    $('lgo').disabled=true; $('lmsg').textContent='Linking…';
+    cfg = { url:url };
+    api({action:'link', pin:pin}).then(function(r){
+      $('lgo').disabled=false;
+      if (!r.ok){ $('lmsg').textContent = r.reason==='pin' ? 'Wrong PIN. After 5 wrong tries, wait 10 minutes.' : 'Could not link. Check the link.'; return; }
+      cfg.key=r.tabletKey; save(); $('lpin').value=''; boot();
+    }, function(){ $('lgo').disabled=false; $('lmsg').textContent='Could not reach that link. Check it was deployed with access "Anyone".'; });
+  });
+
+  // ---------- recognise ----------
+  var OPTS = function(){ return new faceapi.TinyFaceDetectorOptions({ inputSize:320, scoreThreshold:0.5 }); };
+  var got = [], misses = 0;
+  function euclid(a,b){ var t=0; for (var i=0;i<128;i++){ var d=a[i]-b[i]; t+=d*d; } return Math.sqrt(t); }
+  function scorePerson(p, probes){
+    var best = probes.map(function(q){ return Math.min.apply(null, p.codes.map(function(c){ return euclid(c,q); })); }).sort(function(a,b){return a-b;});
+    return best[Math.floor((best.length-1)/2)];
+  }
+  function identify(probes){
+    var ranked = roster.map(function(p){ return { p:p, d:scorePerson(p, probes) }; }).sort(function(a,b){ return a.d-b.d; });
+    if (!ranked.length) return null;
+    var first = ranked[0], second = ranked[1];
+    // Stricter than the 1:1 check, and the winner must clearly beat the next closest person.
+    if (first.d > MATCH - 0.05) return null;
+    if (second && second.d - first.d < 0.06) return null;
+    return first.p;
+  }
+  function loop(){
+    if (!scanning || !stream) return;
+    var v=$('video');
+    if (!v.videoWidth){ setTimeout(loop, 200); return; }
+    faceapi.detectSingleFace(v, OPTS()).withFaceLandmarks().withFaceDescriptor().then(function(d){
+      if (!scanning) return;
+      $('say').className='say';
+      if (!d || d.detection.box.width < v.videoWidth*0.2){
+        $('camBox').classList.remove('found'); got=[];
+        $('say').textContent = d ? 'Come a little closer' : 'Look at the camera';
+        setTimeout(loop, 180); return;
+      }
+      $('camBox').classList.add('found'); $('say').textContent='Hold still…';
+      got.push(Array.from(d.descriptor));
+      if (got.length < 3){ setTimeout(loop, 120); return; }
+      var probes = got; got = [];
+      var p = roster.length ? identify(probes) : null;
+      if (p){ misses=0; confirm(p, probes); return; }
+      misses++;
+      if (misses >= 3){
+        misses=0;
+        result(false, 'Not recognised', roster.length ? 'Your face is not registered, or the light is poor. Please see the dorm manager.' : 'No faces are registered yet. Please see the dorm manager.', 4000);
+        return;
+      }
+      setTimeout(loop, 300);
+    }, function(){ setTimeout(loop, 400); });
+  }
+
+  // ---------- confirm ----------
+  function confirm(p, probes){
+    state.person=p; state.pending=probes;
+    $('cName').textContent=p.name; $('cRoom').textContent='Room '+p.room;
+    var suggestOut = p.status !== 'Out';
+    $('bOut').classList.toggle('hint', suggestOut); $('bBack').classList.toggle('hint', !suggestOut);
+    $('bOut').disabled=false; $('bBack').disabled=false;
+    show('confirm');
+    var bar=$('cBar'); bar.style.transition='none'; bar.style.width='100%';
+    requestAnimationFrame(function(){ requestAnimationFrame(function(){ bar.style.transition='width 8s linear'; bar.style.width='0%'; }); });
+    clearTimeout(confirmTimer); confirmTimer=setTimeout(home, 8000);
+  }
+  $('notMe').addEventListener('click', home);
+  $('bOut').addEventListener('click', function(){ record(true); });
+  $('bBack').addEventListener('click', function(){ record(false); });
+  function record(goingOut){
+    clearTimeout(confirmTimer);
+    var p=state.person; if (!p) return;
+    $('bOut').disabled=true; $('bBack').disabled=true;
+    api({action:'check', key:p.key, goingOut:goingOut, probes:state.pending}).then(function(r){
+      if (r.ok){
+        p.status = goingOut ? 'Out' : 'In';
+        result(true, r.name, (goingOut?'Going out':'Coming back')+' recorded at '+r.time);
+      } else {
+        var why={nomatch:'The face check did not pass. Try again facing the camera.',noface:'Face not registered. Please see the dorm manager.',unregistered:'Not registered. Please see the dorm manager.',unlinked:'This tablet is not linked. Ask the dorm manager.'}[r.reason] || 'Not recorded. Try again.';
+        result(false, 'Not recorded', why);
+      }
+    }, function(){ result(false, 'No connection', 'Nothing was recorded. Check the internet and try again.'); });
+  }
+
+  // ---------- dorm manager ----------
+  $('toAdmin').addEventListener('click', function(){ $('pin').value=''; $('pinMsg').textContent=''; show('pin'); $('pin').focus(); });
+  $('pin').addEventListener('keydown', function(e){ if(e.key==='Enter') $('pinGo').click(); });
+  $('pinGo').addEventListener('click', function(){
+    var pin=$('pin').value.trim(); if(!pin) return;
+    $('pinGo').disabled=true;
+    api({action:'adminRoom', pin:pin, room:'-'}).then(function(r){
+      $('pinGo').disabled=false;
+      if (!r.ok || r.people===null){ $('pinMsg').textContent='Wrong PIN. After 5 wrong tries, wait 10 minutes.'; return; }
+      state.admin=true; state.pin=pin; home();
+    }, function(){ $('pinGo').disabled=false; $('pinMsg').textContent='No connection. Try again.'; });
+  });
+  $('adminExit').addEventListener('click', function(){ state.admin=false; state.pin=''; home(); });
+  $('room').addEventListener('keydown', function(e){ if(e.key==='Enter') $('roomNext').click(); });
+  $('roomNext').addEventListener('click', function(){
+    var room=$('room').value.trim(); if(!room){ $('roomMsg').textContent='Type the room number.'; return; }
+    $('roomNext').disabled=true; $('roomMsg').textContent='Looking up…';
+    api({action:'adminRoom', pin:state.pin, room:room}).then(function(r){
+      $('roomNext').disabled=false;
+      if (!r.ok || r.people===null){ state.admin=false; home(); return; }
+      if (!r.people.length){ $('roomMsg').textContent='Nobody active in '+room.toUpperCase()+'. Add them to the Residents tab first.'; return; }
+      $('roomMsg').textContent=''; renderPeople(r.people); show('pick');
+    }, function(){ $('roomNext').disabled=false; $('roomMsg').textContent='No connection. Try again.'; });
+  });
+  function renderPeople(list){
+    var box=$('people'); box.textContent='';
+    list.forEach(function(p){
+      var b=document.createElement('button'); b.type='button'; b.className='person';
+      var n=document.createElement('span'); n.textContent=p.name;
+      var t=document.createElement('span'); t.className='tag'+(p.hasFace?' yes':''); t.textContent=p.hasFace?'Face registered':'No face yet';
+      b.appendChild(n); b.appendChild(t);
+      b.addEventListener('click', function(){
+        state.person=p; $('consentWho').textContent='Register face: '+p.name+' ('+p.room+')';
+        $('consent').checked=false; $('consentMsg').textContent=''; $('removeFace').hidden=!p.hasFace; show('consent');
+      });
+      box.appendChild(b);
+    });
+  }
+  $('pickBack').addEventListener('click', home);
+  $('consentBack').addEventListener('click', function(){ show('pick'); });
+  $('consentNext').addEventListener('click', function(){
+    if (!$('consent').checked){ $('consentMsg').textContent='Tick the box once the resident agrees.'; return; }
+    enrol();
+  });
+  $('removeFace').addEventListener('click', function(){
+    api({action:'removeFace', pin:state.pin, key:state.person.key}).then(function(r){
+      loadRoster().catch(function(){});
+      result(r.ok, r.ok?state.person.name:'Not removed', r.ok?'Face removed.':'Try again.');
+    }, function(){ result(false,'No connection','Try again.'); });
+  });
+  function enrol(){
+    $('enrolTitle').textContent='Ask '+state.person.name+' to look at the camera';
+    show('enrol');
+    var shots=[], started=Date.now(), v=$('video');
+    (function step(){
+      if ($('s-enrol').hidden) return;
+      if (Date.now()-started > 25000){ result(false,'No face found','Move closer, face the camera in good light, and try again.'); return; }
+      faceapi.detectSingleFace(v, OPTS()).withFaceLandmarks().withFaceDescriptor().then(function(d){
+        if (d && d.detection.box.width >= v.videoWidth*0.2){
+          $('camBox').classList.add('found'); shots.push(Array.from(d.descriptor));
+          $('enrolSay').textContent='Hold still… '+shots.length+'/5';
+        } else { $('camBox').classList.remove('found'); $('enrolSay').textContent='Look at the camera, a little closer'; }
+        if (shots.length>=5){
+          $('enrolSay').textContent='Saving…';
+          api({action:'register', pin:state.pin, key:state.person.key, probes:shots, consent:true}).then(function(r){
+            loadRoster().catch(function(){});
+            result(r.ok, r.ok?r.name:'Not saved', r.ok?'Face registered. They can now scan in and out.':'Try again.');
+          }, function(){ result(false,'No connection','Nothing was saved. Try again.'); });
+          return;
+        }
+        setTimeout(step, 250);
+      }, function(){ setTimeout(step, 300); });
+    })();
+  }
+  $('unlink').addEventListener('click', function(){ cfg={}; save(); state.admin=false; state.pin=''; show('link'); });
+
+  boot();
+})();
+</script>
+</body>
+</html>
